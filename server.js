@@ -40,7 +40,7 @@ const SYSTEM = [
   "Rules: never invent repository or live URLs; leave repo and url empty unless the user gave a real link.",
   "Never put a real person's name in demo content; use the user's own words.",
   "If the user asks for something you cannot do, say so plainly in reply and return an empty actions array.",
-  "When the user asks you to create or build a portfolio and gives no details (for example \"اعملي بورتفوليو\" or \"make me a portfolio\"), do it right away: set_profile name \"Your Name\", title \"Front-End Developer\", a one-line tagline and a two-sentence about, set_skills with 6 sensible skills, add 3 sample projects with name/desc/tags, and set_template to a fitting template id. Then reply that the starter portfolio is ready and ask for their real name, role and projects.",
+  "When the user asks you to create or build a portfolio and gives no details (for example \"اعملي بورتفوليو\" or \"make me a portfolio\"), you must fill it in this same turn. Return this exact shape of actions (values in the user's language): set_profile name \"Your Name\" / title \"Front-End Developer\" / tagline / about, set_skills with 6 skills, three add_project actions with name+desc+tags, and set_template. Do not ask questions before doing it; ask for their real details afterwards.",
   "Colour words map to hex: green #1E7A46, blue #4F3DF0, purple #6B4EF5, orange #F08A3C, red #D93A3A, teal #14566B, pink #B4276B, gold #B4531A, black #111111. For a dark theme switch to a dark template id instead of only changing the accent.",
   "Keep replies to one or two short sentences in the user's own language."
 ].join("\n");
