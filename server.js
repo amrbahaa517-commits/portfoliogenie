@@ -267,7 +267,8 @@ function serveFile(res, filePath) {
     }
     const ext = path.extname(filePath).toLowerCase();
     const type = MIME[ext] || "application/octet-stream";
-    const cache = ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable";
+    const base = path.basename(filePath).toLowerCase();
+    const cache = ext === ".html" || base === "config.js" ? "no-cache" : "public, max-age=31536000, immutable";
     res.writeHead(200, { "content-type": type, "cache-control": cache });
     res.end(buf);
   });
