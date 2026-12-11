@@ -209,6 +209,14 @@ async function readUrl(target) {
   return { title: htmlToText(title), desc: htmlToText(desc || og), text, url: u };
 }
 
+function normLink(v) {
+  const t = String(v || "").trim();
+  if (!t) return "";
+  if (/^https?:\/\//i.test(t)) return t;
+  if (/^(github|linkedin|gitlab|twitter|x)\.com\//i.test(t) || /^[\w-]+\.[a-z]{2,}\//i.test(t)) return "https://" + t;
+  return t;
+}
+
 async function extractCv(text) {
   const body = {
     systemInstruction: { parts: [{ text: CV_SYSTEM }] },
@@ -237,7 +245,7 @@ async function extractCv(text) {
   return {
     name: str(p.name), title: str(p.title), tagline: str(p.tagline), about: str(p.about),
     email: str(p.email), phone: str(p.phone), location: str(p.location),
-    github: str(p.github), linkedin: str(p.linkedin),
+    github: normLink(p.github), linkedin: normLink(p.linkedin),
     skills: arr(p.skills).map(str).filter(Boolean).slice(0, 24),
     projects: arr(p.projects).map((x) => ({ name: str(x && x.name), desc: str(x && x.desc), tags: arr(x && x.tags).map(str).filter(Boolean).slice(0, 6) })).filter((x) => x.name).slice(0, 12),
     experience: arr(p.experience).map((x) => ({ role: str(x && x.role), org: str(x && x.org), period: str(x && x.period), points: arr(x && x.points).map(str).filter(Boolean).slice(0, 8) })).filter((x) => x.role || x.org).slice(0, 12),
