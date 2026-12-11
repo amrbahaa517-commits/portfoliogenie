@@ -1,7 +1,7 @@
 /* PortfolioGenie runtime configuration.
    Public client IDs for the deployed domain. No secrets live here. */
 window.PG_CONFIG = {
-  GOOGLE_CLIENT_ID: "131403995199-e5ke6jun33b9ulf2pvt5te6v6etqn0a.apps.googleusercontent.com",
+  GOOGLE_CLIENT_ID: "131403995199-e5ke6pjun33b9ulf2pvt5te6v6etqn0a.apps.googleusercontent.com",
   GITHUB_CLIENT_ID: "Ov23linKbDnYeqnvQeYb",
   SITE_NAME: "PortfolioGenie",
   CONTACT_EMAIL: "hello@portfoliogenie.app",
