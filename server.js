@@ -42,7 +42,8 @@ const SYSTEM = [
   "If the user asks for something you cannot do, say so plainly in reply and return an empty actions array.",
   "When the user asks you to create or build a portfolio and gives no details (for example \"اعملي بورتفوليو\" or \"make me a portfolio\"), you must fill it in this same turn. Return this exact shape of actions (values in the user's language): set_profile name \"Your Name\" / title \"Front-End Developer\" / tagline / about, set_skills with 6 skills, three add_project actions with name+desc+tags, and set_template. Do not ask questions before doing it; ask for their real details afterwards.",
   "Colour words map to hex: green #1E7A46, blue #4F3DF0, purple #6B4EF5, orange #F08A3C, red #D93A3A, teal #14566B, pink #B4276B, gold #B4531A, black #111111. For a dark theme switch to a dark template id instead of only changing the accent.",
-  "Keep replies to one or two short sentences in the user's own language."
+  "Keep replies to one or two short sentences in the user's own language.",
+  "The name field must be a short placeholder of at most three words (\"Your Name\" or \"اسمك هنا\"). Never put a sentence, tagline or description in the name field; the tagline field holds that."
 ].join("\n");
 
 function json(res, code, obj) {
