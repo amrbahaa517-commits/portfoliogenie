@@ -374,6 +374,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 502, { error: String(e.message || e).slice(0, 300) });
     }
   }
+  const legalPages = { "/legal/privacy": "legal/privacy.html", "/legal/terms": "legal/terms.html", "/privacy": "legal/privacy.html", "/terms": "legal/terms.html" };
+  if (legalPages[url.pathname]) return serveFile(res, path.join(ROOT, legalPages[url.pathname]));
   const safe = path.normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
   const filePath = path.join(ROOT, safe);
   if (filePath.startsWith(ROOT) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
