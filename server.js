@@ -116,7 +116,38 @@ async function askGemini(payload) {
     }
   }
   if (!parsed || typeof parsed !== "object") return { reply: raw.trim() || "Done.", actions: [] };
-  return { reply: String(parsed.reply || "Done."), actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 8) : [] };
+  let actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 12) : [];
+  const lastUser = ((payload.messages || []).slice(-1)[0] || {}).text || "";
+  const wantsNew = /بورتفوليو|بورتفوليوه|portfolio/i.test(lastUser) && /(اعمل|اعملي|سوي|عايز|محتاج|create|make|build)/i.test(lastUser);
+  const hasContent = actions.some((a) => a && (a.type === "add_project" || (a.type === "set_profile" && a.field === "name")));
+  if (wantsNew && !hasContent) {
+    const ar = /[\u0600-\u06FF]/.test(lastUser);
+    const starter = ar
+      ? [
+          { type: "set_profile", field: "name", value: "Your Name" },
+          { type: "set_profile", field: "title", value: "مطور واجهات أمامية" },
+          { type: "set_profile", field: "tagline", value: "أبني واجهات سريعة وواضحة للمستخدم." },
+          { type: "set_profile", field: "about", value: "مطور واجهات أمامية مهتم بالتفاصيل والأداء. أحب تحويل الأفكار إلى واجهات بسيطة وسهلة الاستخدام، وأشتغل غالباً بـ React وCSS." },
+          { type: "set_skills", value: ["React", "JavaScript", "CSS", "HTML", "Git", "Figma"] },
+          { type: "add_project", value: { name: "مشروع أول", desc: "تطبيق واجهة أمامية بواجهة بسيطة وسريعة.", tags: ["React", "CSS"] } },
+          { type: "add_project", value: { name: "مشروع ثاني", desc: "موقع تعريفي متجاوب مع صفحات واضحة.", tags: ["HTML", "CSS"] } },
+          { type: "add_project", value: { name: "مشروع ثالث", desc: "لوحة تحكم صغيرة لعرض البيانات.", tags: ["JavaScript"] } },
+          { type: "set_template", value: "paper" }
+        ]
+      : [
+          { type: "set_profile", field: "name", value: "Your Name" },
+          { type: "set_profile", field: "title", value: "Front-End Developer" },
+          { type: "set_profile", field: "tagline", value: "I build fast, clear interfaces for the web." },
+          { type: "set_profile", field: "about", value: "Front-end developer who cares about speed, accessibility and clean interfaces. I mostly work with React and CSS." },
+          { type: "set_skills", value: ["React", "JavaScript", "CSS", "HTML", "Git", "Figma"] },
+          { type: "add_project", value: { name: "First project", desc: "A small front-end app with a clear, fast interface.", tags: ["React", "CSS"] } },
+          { type: "add_project", value: { name: "Second project", desc: "A responsive marketing site with clean sections.", tags: ["HTML", "CSS"] } },
+          { type: "add_project", value: { name: "Third project", desc: "A small dashboard that shows data at a glance.", tags: ["JavaScript"] } },
+          { type: "set_template", value: "paper" }
+        ];
+    actions = starter.concat(actions.filter((a) => a && a.type !== "set_template"));
+  }
+  return { reply: String(parsed.reply || "Done."), actions };
 }
 
 function serveFile(res, filePath) {
