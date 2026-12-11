@@ -159,7 +159,7 @@ async function askGemini(payload) {
         ];
     actions = starter.concat(actions.filter((a) => a && a.type !== "set_template"));
   }
-  return { reply: String(parsed.reply || "Done."), actions };
+  return { reply: fixScripts(String(parsed.reply || "Done.")), actions: fixActions(actions) };
 }
 
 
@@ -210,6 +210,29 @@ async function readUrl(target) {
   return { title: htmlToText(title), desc: htmlToText(desc || og), text, url: u };
 }
 
+
+const CYR = { "\u0430": "\u0627", "\u0435": "\u064A", "\u043E": "\u0648", "\u0440": "\u0631", "\u0441": "\u0633", "\u0443": "\u0639", "\u0445": "\u062E", "\u0456": "\u064A", "\u04BB": "\u0647", "\u043A": "\u0643", "\u0432": "\u0628", "\u043C": "\u0645", "\u043D": "\u0646", "\u0442": "\u062A", "\u0444": "\u0641", "\u0433": "\u063A", "\u0434": "\u062F", "\u0437": "\u0632", "\u0438": "\u064A", "\u0439": "\u064A", "\u043B": "\u0644", "\u043F": "\u0628", "\u0446": "\u0635", "\u0447": "\u062C", "\u0448": "\u0634", "\u044A": "", "\u044B": "", "\u044C": "", "\u044D": "", "\u044E": "\u064A", "\u044F": "\u064A", "\u0410": "\u0623", "\u0412": "\u0628", "\u0415": "\u0627", "\u041A": "\u0643", "\u041C": "\u0645", "\u041D": "\u0646", "\u041E": "\u0648", "\u0420": "\u0631", "\u0421": "\u0633", "\u0422": "\u062A", "\u0423": "\u0639", "\u0425": "\u062E" };
+function fixScripts(v) {
+  if (typeof v !== "string") return v;
+  if (!/[\u0400-\u04FF]/.test(v)) return v;
+  let out = "";
+  for (const ch of v) out += Object.prototype.hasOwnProperty.call(CYR, ch) ? CYR[ch] : ch;
+  return out;
+}
+function fixActions(actions) {
+  return (actions || []).map((a) => {
+    if (!a || typeof a !== "object") return a;
+    const b = { ...a };
+    if (typeof b.value === "string") b.value = fixScripts(b.value);
+    if (Array.isArray(b.value)) b.value = b.value.map(fixScripts);
+    if (b.value && typeof b.value === "object" && !Array.isArray(b.value)) {
+      b.value = Object.fromEntries(Object.entries(b.value).map(([k, v]) => [k, Array.isArray(v) ? v.map(fixScripts) : fixScripts(v)]));
+    }
+    if (typeof b.field === "string") b.field = b.field;
+    return b;
+  });
+}
+
 function normLink(v) {
   let t = String(v || "").trim();
   if (!t) return "";
@@ -250,7 +273,7 @@ async function extractCv(text) {
   const arr = (v) => (Array.isArray(v) ? v : []);
   const str = (v) => (v == null ? "" : String(v));
   return {
-    name: str(p.name), title: str(p.title), tagline: str(p.tagline), about: str(p.about),
+    name: fixScripts(str(p.name)), title: fixScripts(str(p.title)), tagline: fixScripts(str(p.tagline)), about: fixScripts(str(p.about)),
     email: str(p.email), phone: str(p.phone), location: str(p.location),
     github: normLink(p.github), linkedin: normLink(p.linkedin),
     skills: arr(p.skills).map(str).filter(Boolean).slice(0, 24),
