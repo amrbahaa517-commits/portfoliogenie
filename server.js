@@ -335,6 +335,13 @@ const server = http.createServer(async (req, res) => {
       const blob = ["Page title: " + page.title, "Page description: " + page.desc, "Page text: " + page.text].join("\n");
       const out = await extractCv(blob);
       out.sourceUrl = page.url;
+      // Deterministic backfill: the page title almost always carries the owner's name.
+      const parts = String(page.title || "").split(/\s*[|\u2013\u2014\u00b7\u2022:-]\s+/).map((x) => x.trim()).filter(Boolean);
+      if (!out.name && parts.length) {
+        const cand = parts[0].replace(/\b(portfolio|home|official site|official website|website|site)\b/gi, "").trim();
+        if (cand && cand.split(/\s+/).length <= 5) out.name = cand;
+      }
+      if (!out.title && parts.length > 1) out.title = parts[1];
       return json(res, 200, out);
     } catch (e) {
       return json(res, 502, { error: String(e.message || e).slice(0, 200) });
