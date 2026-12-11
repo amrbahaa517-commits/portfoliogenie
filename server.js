@@ -210,11 +210,17 @@ async function readUrl(target) {
 }
 
 function normLink(v) {
-  const t = String(v || "").trim();
+  let t = String(v || "").trim();
   if (!t) return "";
-  if (/^https?:\/\//i.test(t)) return t;
-  if (/^(github|linkedin|gitlab|twitter|x)\.com\//i.test(t) || /^[\w-]+\.[a-z]{2,}\//i.test(t)) return "https://" + t;
-  return t;
+  if (!/^https?:\/\//i.test(t) && (/^(github|linkedin|gitlab|twitter|x)\.com/i.test(t) || /^[\w-]+\.[a-z]{2,}(\/|$)/i.test(t))) t = "https://" + t;
+  if (!/^https?:\/\//i.test(t)) return "";
+  try {
+    const u = new URL(t);
+    if (u.pathname.replace(/\/+$/, "") === "" && !u.search) return "";
+    return t;
+  } catch (e) {
+    return "";
+  }
 }
 
 async function extractCv(text) {
