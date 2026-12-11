@@ -62,7 +62,7 @@ function readBody(req) {
     let data = "";
     req.on("data", (c) => {
       data += c;
-      if (data.length > 2e6) reject(new Error("body too large"));
+      if (data.length > 9e6) reject(new Error("body too large"));
     });
     req.on("end", () => resolve(data));
     req.on("error", reject);
@@ -83,6 +83,75 @@ async function geminiFetch(url, body) {
   throw lastErr;
 }
 
+
+async function verifiedEmail(req) {
+  const h = String(req.headers.authorization || "");
+  const tok = h.replace(/^Bearer\s+/i, "").trim();
+  if (!tok) return "";
+  try {
+    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?access_token=" + encodeURIComponent(tok));
+    if (!r.ok) return "";
+    const j = await r.json();
+    const email = String(j.email || "").toLowerCase();
+    const ok = j.email_verified === "true" || j.email_verified === true;
+    if (ok && email) return email;
+  } catch (e) {}
+  try {
+    const r = await fetch("https://api.github.com/user", { headers: { authorization: "Bearer " + tok, "user-agent": "PortfolioGenie", accept: "application/vnd.github+json" } });
+    if (!r.ok) return "";
+    const u = await r.json();
+    const login = String(u.login || "").toLowerCase();
+    if (!login) return "";
+    return (u.email ? String(u.email).toLowerCase() + "|gh:" : "gh:") + login;
+  } catch (e) {
+    return "";
+  }
+}
+
+let pgPool = null;
+function pg() {
+  if (pgPool) return pgPool;
+  const cs = process.env.DATABASE_URL || "";
+  if (!cs) return null;
+  try {
+    const { Pool } = require("pg");
+    pgPool = new Pool({ connectionString: cs, ssl: cs.includes("render.com") ? { rejectUnauthorized: false } : undefined });
+    return pgPool;
+  } catch (e) {
+    console.log("pg not available:", e.message);
+    return null;
+  }
+}
+
+const FILE_STORE = path.join(process.env.STORE_DIR || "/tmp", "pg-accounts.json");
+function fileStoreRead() {
+  try { return JSON.parse(fs.readFileSync(FILE_STORE, "utf8")); } catch (e) { return {}; }
+}
+
+async function storeGet(email) {
+  const pool = pg();
+  if (pool) {
+    await pool.query("CREATE TABLE IF NOT EXISTS accounts (email text primary key, data jsonb not null, updated_at timestamptz default now())");
+    const r = await pool.query("SELECT data FROM accounts WHERE email=$1", [email]);
+    return r.rows[0] ? r.rows[0].data : null;
+  }
+  const all = fileStoreRead();
+  return all[email] || null;
+}
+
+async function storePut(email, data) {
+  const pool = pg();
+  if (pool) {
+    await pool.query("CREATE TABLE IF NOT EXISTS accounts (email text primary key, data jsonb not null, updated_at timestamptz default now())");
+    await pool.query("INSERT INTO accounts (email, data, updated_at) VALUES ($1,$2,now()) ON CONFLICT (email) DO UPDATE SET data=$2, updated_at=now()", [email, JSON.stringify(data)]);
+    return true;
+  }
+  const all = fileStoreRead();
+  all[email] = data;
+  try { fs.writeFileSync(FILE_STORE, JSON.stringify(all)); } catch (e) {}
+  return true;
+}
+
 async function askGemini(payload) {
   const history = (payload.messages || []).slice(-12).map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
@@ -93,6 +162,14 @@ async function askGemini(payload) {
     JSON.stringify(payload.portfolio || {}).slice(0, 6000),
     "Available template ids: " + (payload.templates || []).join(", ")
   ].join("\n");
+  const atts = (payload.attachments || []).filter((a) => a && a.data && a.mimeType).slice(0, 3);
+  if (atts.length) {
+    const extra = atts.map((a) => ({ inlineData: { mimeType: String(a.mimeType), data: String(a.data) } }));
+    if (!history.length) history.push({ role: "user", parts: [{ text: "Read the attached file and update my portfolio." }] });
+    const lastUser = [...history].reverse().find((m) => m.role === "user");
+    if (lastUser) lastUser.parts = [...lastUser.parts, ...extra];
+    else history.push({ role: "user", parts: [{ text: "Read the attached file." }, ...extra] });
+  }
   const body = {
     systemInstruction: { parts: [{ text: SYSTEM + "\n\n" + ctx }] },
     contents: history.length ? history : [{ role: "user", parts: [{ text: "hello" }] }],
@@ -357,6 +434,65 @@ const server = http.createServer(async (req, res) => {
       if (!text.trim()) return json(res, 400, { error: "Empty CV text." });
       const out = await extractCv(text);
       return json(res, 200, out);
+    } catch (e) {
+      return json(res, 502, { error: String(e.message || e).slice(0, 300) });
+    }
+  }
+  if (url.pathname === "/api/vision") {
+    if (req.method !== "POST") return json(res, 405, { error: "Use POST" });
+    if (!KEY) return json(res, 503, { error: "AI is not configured yet." });
+    try {
+      const payload = JSON.parse((await readBody(req)) || "{}");
+      const img = payload.image || {};
+      if (!img.data) return json(res, 400, { error: "No image data." });
+      const out = await askGemini({
+        messages: payload.messages || [],
+        portfolio: payload.portfolio || {},
+        templates: payload.templates || [],
+        attachments: [{ mimeType: img.mime || "image/png", data: img.data }]
+      });
+      return json(res, 200, out);
+    } catch (e) {
+      return json(res, 502, { error: String(e.message || e).slice(0, 300) });
+    }
+  }
+  if (url.pathname === "/api/transcribe") {
+    if (req.method !== "POST") return json(res, 405, { error: "Use POST" });
+    if (!KEY) return json(res, 503, { error: "AI is not configured yet." });
+    try {
+      const payload = JSON.parse((await readBody(req)) || "{}");
+      const a = payload.audio || {};
+      if (!a.data) return json(res, 400, { error: "No audio data." });
+      const body = {
+        systemInstruction: { parts: [{ text: "You transcribe short voice notes. Return only the spoken words in the language spoken (Arabic stays Arabic, English stays English). No quotes, no commentary. If nothing is intelligible, return an empty string." }] },
+        contents: [{ role: "user", parts: [{ text: "Transcribe this voice note." }, { inlineData: { mimeType: a.mime || "audio/webm", data: a.data } }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 400 }
+      };
+      const text = await geminiFetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), body);
+      let out = {};
+      try { out = JSON.parse(text); } catch (e) { throw new Error("bad gemini response"); }
+      const cand = (out.candidates || [])[0];
+      const part = cand && cand.content && cand.content.parts && cand.content.parts[0];
+      return json(res, 200, { text: String((part && part.text) || "").trim() });
+    } catch (e) {
+      return json(res, 502, { error: String(e.message || e).slice(0, 300) });
+    }
+  }
+  if (url.pathname === "/api/account") {
+    try {
+      const email = await verifiedEmail(req);
+      if (!email) return json(res, 401, { error: "Sign in again to sync your portfolio." });
+      if (req.method === "GET") {
+        const doc = await storeGet(email);
+        return json(res, 200, { email, data: doc });
+      }
+      if (req.method === "PUT" || req.method === "POST") {
+        const payload = JSON.parse((await readBody(req)) || "{}");
+        if (!payload.data || typeof payload.data !== "object") return json(res, 400, { error: "No data." });
+        await storePut(email, payload.data);
+        return json(res, 200, { ok: true, email });
+      }
+      return json(res, 405, { error: "Use GET or PUT" });
     } catch (e) {
       return json(res, 502, { error: String(e.message || e).slice(0, 300) });
     }
