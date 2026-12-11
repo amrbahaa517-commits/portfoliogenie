@@ -81,7 +81,7 @@ async function askGemini(payload) {
   const body = {
     systemInstruction: { parts: [{ text: SYSTEM + "\n\n" + ctx }] },
     contents: history.length ? history : [{ role: "user", parts: [{ text: "hello" }] }],
-    generationConfig: { temperature: 0.7, maxOutputTokens: 1200, responseMimeType: "application/json" }
+    generationConfig: { temperature: 0.7, maxOutputTokens: 2400, responseMimeType: "application/json" }
   };
   const r = await fetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), {
     method: "POST",
@@ -116,7 +116,17 @@ async function askGemini(payload) {
       }
     }
   }
-  if (!parsed || typeof parsed !== "object") return { reply: raw.trim() || "Done.", actions: [] };
+  if (!parsed || typeof parsed !== "object") {
+    // Recover a readable sentence from a truncated or malformed JSON reply.
+    let txt = "";
+    const rm = raw.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (rm) {
+      try { txt = JSON.parse('"' + rm[1] + '"'); } catch (e) { txt = rm[1]; }
+    }
+    if (!txt) txt = raw.replace(/```[a-z]*/gi, "").replace(/\s+/g, " ").trim();
+    if (!txt || txt.startsWith("{") || txt.startsWith("[")) txt = "تم.";
+    return { reply: txt, actions: [], truncated: true };
+  }
   let actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 12) : [];
   const lastUser = ((payload.messages || []).slice(-1)[0] || {}).text || "";
   const wantsNew = /بورتفوليو|بورتفوليوه|portfolio/i.test(lastUser) && /(اعمل|اعملي|سوي|عايز|محتاج|create|make|build)/i.test(lastUser);
