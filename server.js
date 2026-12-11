@@ -69,6 +69,20 @@ function readBody(req) {
   });
 }
 
+
+async function geminiFetch(url, body) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const text = await r.text();
+    if (r.ok) return text;
+    lastErr = new Error("gemini " + r.status + ": " + text.slice(0, 200));
+    if (r.status !== 503 && r.status !== 429 && r.status !== 500) throw lastErr;
+    await new Promise((res) => setTimeout(res, 700 * (attempt + 1)));
+  }
+  throw lastErr;
+}
+
 async function askGemini(payload) {
   const history = (payload.messages || []).slice(-12).map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
@@ -84,17 +98,7 @@ async function askGemini(payload) {
     contents: history.length ? history : [{ role: "user", parts: [{ text: "hello" }] }],
     generationConfig: { temperature: 0.7, maxOutputTokens: 2400, responseMimeType: "application/json" }
   };
-  const r = await fetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  const text = await r.text();
-  if (!r.ok) {
-    const err = new Error("gemini " + r.status + ": " + text.slice(0, 300));
-    err.status = r.status;
-    throw err;
-  }
+  const text = await geminiFetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), body);
   let out = {};
   try {
     out = JSON.parse(text);
@@ -272,13 +276,7 @@ async function extractCv(text) {
     contents: [{ role: "user", parts: [{ text: "CV:\n" + text }] }],
     generationConfig: { temperature: 0.2, maxOutputTokens: 3000, responseMimeType: "application/json" }
   };
-  const r = await fetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  const raw = await r.text();
-  if (!r.ok) throw new Error("gemini " + r.status + ": " + raw.slice(0, 200));
+  const raw = await geminiFetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), body);
   let out = {};
   try { out = JSON.parse(raw); } catch (e) { throw new Error("bad gemini response"); }
   const part = out.candidates && out.candidates[0] && out.candidates[0].content && out.candidates[0].content.parts && out.candidates[0].content.parts[0];
