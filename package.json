@@ -1,0 +1,10 @@
+{
+  "name": "portfoliogenie",
+  "private": true,
+  "version": "1.0.0",
+  "description": "PortfolioGenie — portfolio builder with an AI chat editor",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
