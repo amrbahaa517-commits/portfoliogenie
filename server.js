@@ -161,6 +161,90 @@ async function askGemini(payload) {
   return { reply: String(parsed.reply || "Done."), actions };
 }
 
+
+const CV_SYSTEM = [
+  "You read a CV/resume and return its real content as JSON. Never invent facts.",
+  "Return exactly this shape:",
+  '{"name":"","title":"","tagline":"","about":"","email":"","phone":"","location":"","github":"","linkedin":"","skills":[""],"projects":[{"name":"","desc":"","tags":[""]}],"experience":[{"role":"","org":"","period":"","points":[""]}],"education":[{"degree":"","school":"","period":"","detail":""}]}',
+  "Rules:",
+  "- Use the CV's own wording and facts. Copy the name, the job title, the contact details and the links exactly as written.",
+  "- about: 2-4 sentences written from the CV summary/profile section, in the same language as the CV.",
+  "- skills: every skill, tool, language and technology the CV lists. Up to 24, no duplicates.",
+  "- projects: every project, product or notable piece of work. desc: one sentence from the CV.",
+  "- experience: every job, internship or freelance role, newest first, with its bullet points as points.",
+  "- education: every degree, course or certificate.",
+  "- If a field is not in the CV, use an empty string or empty array. Never write placeholders like Your Name or N/A.",
+  "- Same language as the CV for all prose fields."
+].join("\n");
+
+
+function htmlToText(html) {
+  return String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function readUrl(target) {
+  const u = String(target || "").trim();
+  if (!/^https?:\/\//i.test(u)) throw new Error("Use a full link starting with https://");
+  const r = await fetch(u, {
+    headers: { "user-agent": "Mozilla/5.0 (compatible; PortfolioGenie/1.0)", accept: "text/html,*/*" },
+    redirect: "follow"
+  });
+  if (!r.ok) throw new Error("That link answered " + r.status);
+  const html = (await r.text()).slice(0, 400000);
+  const title = (html.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i) || [])[1] || "";
+  const desc = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{0,400})/i) || [])[1] || "";
+  const og = (html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']{0,400})/i) || [])[1] || "";
+  const text = htmlToText(html).slice(0, 16000);
+  return { title: htmlToText(title), desc: htmlToText(desc || og), text, url: u };
+}
+
+async function extractCv(text) {
+  const body = {
+    systemInstruction: { parts: [{ text: CV_SYSTEM }] },
+    contents: [{ role: "user", parts: [{ text: "CV:\n" + text }] }],
+    generationConfig: { temperature: 0.2, maxOutputTokens: 3000, responseMimeType: "application/json" }
+  };
+  const r = await fetch(API + MODEL + ":generateContent?key=" + encodeURIComponent(KEY), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const raw = await r.text();
+  if (!r.ok) throw new Error("gemini " + r.status + ": " + raw.slice(0, 200));
+  let out = {};
+  try { out = JSON.parse(raw); } catch (e) { throw new Error("bad gemini response"); }
+  const part = out.candidates && out.candidates[0] && out.candidates[0].content && out.candidates[0].content.parts && out.candidates[0].content.parts[0];
+  const txt = (part && part.text) || "";
+  let p = null;
+  try { p = JSON.parse(txt); } catch (e) {
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (m) { try { p = JSON.parse(m[0]); } catch (e2) { p = null; } }
+  }
+  if (!p || typeof p !== "object") throw new Error("could not read the CV");
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const str = (v) => (v == null ? "" : String(v));
+  return {
+    name: str(p.name), title: str(p.title), tagline: str(p.tagline), about: str(p.about),
+    email: str(p.email), phone: str(p.phone), location: str(p.location),
+    github: str(p.github), linkedin: str(p.linkedin),
+    skills: arr(p.skills).map(str).filter(Boolean).slice(0, 24),
+    projects: arr(p.projects).map((x) => ({ name: str(x && x.name), desc: str(x && x.desc), tags: arr(x && x.tags).map(str).filter(Boolean).slice(0, 6) })).filter((x) => x.name).slice(0, 12),
+    experience: arr(p.experience).map((x) => ({ role: str(x && x.role), org: str(x && x.org), period: str(x && x.period), points: arr(x && x.points).map(str).filter(Boolean).slice(0, 8) })).filter((x) => x.role || x.org).slice(0, 12),
+    education: arr(p.education).map((x) => ({ degree: str(x && x.degree), school: str(x && x.school), period: str(x && x.period), detail: str(x && x.detail) })).filter((x) => x.degree || x.school).slice(0, 8)
+  };
+}
+
 function serveFile(res, filePath) {
   fs.readFile(filePath, (err, buf) => {
     if (err) {
@@ -184,6 +268,35 @@ const server = http.createServer(async (req, res) => {
       "access-control-allow-methods": "POST, GET, OPTIONS"
     });
     return res.end();
+  }
+  if (url.pathname === "/api/url") {
+    if (req.method !== "POST") return json(res, 405, { error: "Use POST" });
+    if (!KEY) return json(res, 503, { error: "AI is not configured yet (missing GEMINI_API_KEY on the server)." });
+    try {
+      const raw = await readBody(req);
+      const payload = JSON.parse(raw || "{}");
+      const page = await readUrl(payload.url);
+      const blob = ["Page title: " + page.title, "Page description: " + page.desc, "Page text: " + page.text].join("\n");
+      const out = await extractCv(blob);
+      out.sourceUrl = page.url;
+      return json(res, 200, out);
+    } catch (e) {
+      return json(res, 502, { error: String(e.message || e).slice(0, 200) });
+    }
+  }
+  if (url.pathname === "/api/cv") {
+    if (req.method !== "POST") return json(res, 405, { error: "Use POST" });
+    if (!KEY) return json(res, 503, { error: "AI is not configured yet (missing GEMINI_API_KEY on the server)." });
+    try {
+      const raw = await readBody(req);
+      const payload = JSON.parse(raw || "{}");
+      const text = String(payload.text || "").slice(0, 20000);
+      if (!text.trim()) return json(res, 400, { error: "Empty CV text." });
+      const out = await extractCv(text);
+      return json(res, 200, out);
+    } catch (e) {
+      return json(res, 502, { error: String(e.message || e).slice(0, 300) });
+    }
   }
   if (url.pathname === "/api/health") return json(res, 200, { ok: true, ai: Boolean(KEY), model: MODEL });
   if (url.pathname === "/api/chat") {
