@@ -2,9 +2,14 @@
   "name": "portfoliogenie",
   "private": true,
   "version": "1.0.0",
-  "description": "PortfolioGenie — portfolio builder with an AI chat editor",
-  "engines": { "node": ">=18" },
+  "description": "PortfolioGenie \u2014 portfolio builder with an AI chat editor",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js"
+  },
+  "dependencies": {
+    "pg": "^8.11.5"
   }
 }
