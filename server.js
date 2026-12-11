@@ -220,7 +220,7 @@ function fixScripts(v) {
   return out;
 }
 function fixActions(actions) {
-  return (actions || []).map((a) => {
+  const list = (actions || []).map((a) => {
     if (!a || typeof a !== "object") return a;
     const b = { ...a };
     if (typeof b.value === "string") b.value = fixScripts(b.value);
@@ -231,6 +231,25 @@ function fixActions(actions) {
     if (typeof b.field === "string") b.field = b.field;
     return b;
   });
+  // A name must stay a short placeholder, never a sentence.
+  const hasName = list.some((a) => a && a.type === "set_profile" && a.field === "name");
+  if (hasName) {
+    const ar = list.some((a) => a && a.type === "set_profile" && a.field === "name" && /[\u0600-\u06FF]/.test(String(a.value || "")));
+    let sentence = "";
+    for (const a of list) {
+      if (!a || a.type !== "set_profile" || a.field !== "name") continue;
+      const v = String(a.value || "").trim();
+      const words = v.split(/\s+/).filter(Boolean);
+      if (words.length > 3 || v.length > 40 || /[.!?]$/.test(v)) {
+        sentence = v;
+        a.value = ar ? "\u0627\u0633\u0645\u0643 \u0647\u0646\u0627" : "Your Name";
+      }
+    }
+    if (sentence && !list.some((a) => a && a.type === "set_profile" && a.field === "tagline")) {
+      list.push({ type: "set_profile", field: "tagline", value: sentence.slice(0, 120) });
+    }
+  }
+  return list;
 }
 
 function normLink(v) {
